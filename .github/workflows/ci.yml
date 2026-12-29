@@ -1,0 +1,171 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-spec-and-sqlite:
+    name: Validate Vectors, VERSION & SQLite DDL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Validate VERSION, JSON vectors & SQLite DDL idempotency
+        run: |
+          python - <<'PY'
+          import json
+          import pathlib
+          import sqlite3
+
+          root = pathlib.Path(".")
+          version = (root / "VERSION").read_text(encoding="utf-8").strip()
+          assert version, "VERSION file must not be empty"
+          print(f"Spec VERSION: {version}")
+
+          vectors = sorted((root / "vectors").glob("*.json"))
+          assert len(vectors) >= 7, f"Expected >= 7 vector suites, found {len(vectors)}"
+          for vp in vectors:
+              data = json.loads(vp.read_text(encoding="utf-8"))
+              assert data, f"Empty vector file: {vp}"
+              print(f"  vector OK: {vp.name} ({vp.stat().st_size} bytes)")
+
+          expected_tables = {
+              "pl_schema_migrations",
+              "pl_sessions",
+              "pl_follow_up_queue",
+              "pl_messages",
+              "pl_project_messages",
+              "pl_session_runtime_state",
+          }
+          ddl = (root / "ddl" / "sqlite.sql").read_text(encoding="utf-8").replace("{{prefix}}", "pl_")
+          conn = sqlite3.connect(":memory:")
+          try:
+              conn.executescript(ddl)
+              conn.executescript(ddl)  # verify idempotency
+              tables = {
+                  row[0]
+                  for row in conn.execute(
+                      "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'pl_%'"
+                  )
+              }
+              assert tables == expected_tables, f"SQLite tables mismatch: {tables} != {expected_tables}"
+              print(f"SQLite DDL OK (idempotent): {sorted(tables)}")
+          finally:
+              conn.close()
+          PY
+
+  validate-pg-mysql-ddl:
+    name: Validate PostgreSQL 16 & MySQL 8.4 DDLs
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pl
+          POSTGRES_PASSWORD: pl
+          POSTGRES_DB: power_loop_spec_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U pl -d power_loop_spec_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: pl
+          MYSQL_DATABASE: power_loop_spec_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ppl"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install PG & MySQL Python drivers
+        run: python -m pip install --quiet asyncpg pymysql cryptography
+
+      - name: Execute PostgreSQL 16 & MySQL 8.4 DDLs (twice for idempotency)
+        run: |
+          python - <<'PY'
+          import asyncio
+          import pathlib
+          import asyncpg
+          import pymysql
+
+          expected_tables = {
+              "pl_schema_migrations",
+              "pl_sessions",
+              "pl_follow_up_queue",
+              "pl_messages",
+              "pl_project_messages",
+              "pl_session_runtime_state",
+          }
+
+          def split_sql(text: str) -> list[str]:
+              return [stmt.strip() for stmt in text.split(";") if stmt.strip()]
+
+          async def check_pg() -> None:
+              ddl = pathlib.Path("ddl/postgres.sql").read_text(encoding="utf-8").replace("{{prefix}}", "pl_")
+              conn = await asyncpg.connect("postgresql://pl:pl@127.0.0.1:5432/power_loop_spec_test")
+              try:
+                  for _ in range(2):
+                      for stmt in split_sql(ddl):
+                          await conn.execute(stmt)
+                  rows = await conn.fetch(
+                      "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'pl_%'"
+                  )
+                  tables = {r["tablename"] for r in rows}
+                  assert tables == expected_tables, f"PG tables mismatch: {tables} != {expected_tables}"
+                  print(f"PostgreSQL 16 DDL OK (idempotent): {sorted(tables)}")
+              finally:
+                  await conn.close()
+
+          def check_mysql() -> None:
+              ddl = pathlib.Path("ddl/mysql.sql").read_text(encoding="utf-8").replace("{{prefix}}", "pl_")
+              conn = pymysql.connect(
+                  host="127.0.0.1",
+                  port=3306,
+                  user="root",
+                  password="pl",
+                  database="power_loop_spec_test",
+                  autocommit=True,
+              )
+              try:
+                  with conn.cursor() as cur:
+                      for _ in range(2):
+                          for stmt in split_sql(ddl):
+                              cur.execute(stmt)
+                      cur.execute("SHOW TABLES LIKE 'pl_%'")
+                      tables = {r[0] for r in cur.fetchall()}
+                  assert tables == expected_tables, f"MySQL tables mismatch: {tables} != {expected_tables}"
+                  print(f"MySQL 8.4 DDL OK (idempotent): {sorted(tables)}")
+              finally:
+                  conn.close()
+
+          asyncio.run(check_pg())
+          check_mysql()
+          PY
