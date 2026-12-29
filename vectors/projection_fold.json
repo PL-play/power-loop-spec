@@ -1,0 +1,70 @@
+{
+  "suite": "projection_fold",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "projection_version_default": 2,
+  "compatible_projector_versions": [1, 2],
+  "frozen_sql_budgets": {
+    "fused_send_max": { "sqlite": 7, "postgres": 7, "mysql": 8 },
+    "standard_send_max": { "sqlite": 10, "postgres": 10, "mysql": 11 },
+    "tool_round_control_delta": 0,
+    "periodic_tick_max": { "sqlite": 3, "postgres": 3, "mysql": 4 },
+    "legacy_job_control": 0,
+    "billing": 0,
+    "projection_kv_sql": 0
+  },
+  "fold_stats_cases": [
+    {
+      "id": "dedup_eviction_deterministic_cap_512",
+      "scenario": "fold_stats_eviction_cap",
+      "max_keys": 4,
+      "sends": [
+        { "send_index": 1, "dedup_keys": ["k_a", "k_b", "k_c"], "token_delta": 50, "row_delta": 2 },
+        { "send_index": 2, "dedup_keys": ["k_d", "k_e"], "token_delta": 60, "row_delta": 2 },
+        { "send_index": 3, "dedup_keys": ["k_f"], "token_delta": 40, "row_delta": 2 }
+      ],
+      "expected_sends": 3,
+      "expected_rows": 6,
+      "expected_tokens": 150,
+      "expected_maximum": 3,
+      "expected_dedup_len": 4
+    },
+    {
+      "id": "compact_reset_clears_dedup_and_sets_compact_to_send",
+      "scenario": "fold_stats_compact_reset",
+      "send_index": 5,
+      "token_delta": 120,
+      "expected": {
+        "v": 3,
+        "sends": 0,
+        "rows": 0,
+        "tokens": 120,
+        "maximum": 5,
+        "compact_to_send": 5,
+        "dedup": {}
+      }
+    }
+  ],
+  "store_cases": [
+    {
+      "id": "multi_turn_projection_writes_inline_fold_stats_and_zero_kv",
+      "scenario": "multi_turn_projection_zero_kv",
+      "description": "Two sequential sends produce user+project rows in project_messages, populate sessions.fold_stats_json (v=3), and write 0 __pl_projection_fold rows to session_runtime_state."
+    },
+    {
+      "id": "repair_compact_creates_compact_row_and_updates_stats",
+      "scenario": "repair_compact_fold",
+      "description": "After multi-turn sends, repair(mode='compact') writes a compact projection row covering prior sends and updates last_compact_seq / fold_stats_json."
+    },
+    {
+      "id": "single_turn_fused_send_respects_7_7_8_budget",
+      "scenario": "single_turn_sql_budget_fused",
+      "description": "Executes a fused single-turn send (fuse_local_send=True) with instrumented SQL counting and verifies total core/business SQL <= 7/7/8 (SQLite/PG/MySQL), 0 legacy_job_control, 0 billing, and 0 session_runtime_state writes."
+    },
+    {
+      "id": "single_turn_standard_send_respects_10_10_11_budget",
+      "scenario": "single_turn_sql_budget_standard",
+      "description": "Executes a standard 3-tx single-turn send (fuse_local_send=False) with instrumented SQL counting and verifies total core/business SQL <= 10/10/11 (SQLite/PG/MySQL), 0 legacy_job_control, 0 billing, and 0 session_runtime_state writes."
+    }
+  ]
+}

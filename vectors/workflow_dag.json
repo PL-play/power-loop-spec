@@ -1,0 +1,165 @@
+{
+  "suite": "workflow_dag",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "yaml_compile_cases": [
+    {
+      "id": "valid_linear_needs",
+      "output_mode": "file",
+      "yaml": "name: linear_demo\njobs:\n  plan:\n    prompt: |\n      Create a short plan.\n  execute:\n    needs: plan\n    with:\n      plan_out: ${{ needs.plan.output }}\n    prompt: |\n      Execute based on the plan input.\n",
+      "expect_ok": true,
+      "expected_name": "linear_demo",
+      "expected_agent_ids": ["plan", "execute"]
+    },
+    {
+      "id": "valid_implicit_parallel_fanout_fanin",
+      "output_mode": "file",
+      "yaml": "name: fanout_demo\njobs:\n  left:\n    prompt: Research left side.\n  right:\n    prompt: Research right side.\n  merge:\n    needs: [left, right]\n    with:\n      left_doc: ${{ needs.left.output }}\n      right_doc: ${{ needs.right.output }}\n    prompt: Merge both research inputs.\n",
+      "expect_ok": true,
+      "expected_name": "fanout_demo",
+      "expected_agent_ids": ["left", "right", "merge"]
+    },
+    {
+      "id": "valid_conditional_if_and_outputs",
+      "output_mode": "text",
+      "yaml": "name: cond_demo\njobs:\n  check:\n    prompt: |\n      Return JSON {\"ok\": true}.\n    outputs:\n      ok:\n        type: boolean\n        description: Whether check passed\n  deploy:\n    needs: check\n    if: ${{ needs.check.outputs.ok == true }}\n    prompt: Deploy service.\n",
+      "expect_ok": true,
+      "expected_name": "cond_demo",
+      "expected_agent_ids": ["check", "deploy"]
+    },
+    {
+      "id": "valid_output_line_slice",
+      "output_mode": "file",
+      "yaml": "name: slice_demo\njobs:\n  gen:\n    prompt: Generate report.\n  judge:\n    needs: gen\n    with:\n      tail: ${{ needs.gen.output[-20:] }}\n    prompt: Review the sliced tail.\n",
+      "expect_ok": true,
+      "expected_name": "slice_demo",
+      "expected_agent_ids": ["gen", "judge"],
+      "expected_contains_fileref": true
+    },
+    {
+      "id": "invalid_file_ref_in_text_mode",
+      "output_mode": "text",
+      "yaml": "name: text_mode_bad\njobs:\n  gen:\n    prompt: Generate report.\n  judge:\n    needs: gen\n    with:\n      tail: ${{ needs.gen.output[-20:] }}\n    prompt: Review.\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_needs_directly_in_prompt",
+      "yaml": "name: bad_prompt_ref\njobs:\n  plan:\n    prompt: Plan.\n  execute:\n    needs: plan\n    prompt: Bad ref ${{ needs.plan.output }}\n",
+      "expect_ok": false
+    },
+    {
+      "id": "valid_yaml12_no_is_string_not_bool",
+      "yaml": "name: norway_demo\ninputs:\n  country:\n    default: NO\njobs:\n  step1:\n    prompt: Country is ${{ inputs.country }}.\n",
+      "expect_ok": true,
+      "expected_name": "norway_demo",
+      "expected_agent_ids": ["step1"]
+    },
+    {
+      "id": "invalid_cycle_in_needs",
+      "yaml": "name: cycle_demo\njobs:\n  a:\n    needs: b\n    prompt: A\n  b:\n    needs: a\n    prompt: B\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_unknown_needs",
+      "yaml": "name: missing_dep\njobs:\n  a:\n    needs: ghost\n    prompt: A\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_duplicate_yaml_key",
+      "yaml": "name: dup_demo\njobs:\n  a:\n    prompt: First\n    prompt: Second\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_gha_false_friend_on",
+      "yaml": "name: gha_on\non: [push]\njobs:\n  a:\n    prompt: A\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_gha_false_friend_runs_on",
+      "yaml": "name: gha_runs_on\njobs:\n  a:\n    runs-on: ubuntu-latest\n    prompt: A\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_gha_false_friend_steps",
+      "yaml": "name: gha_steps\njobs:\n  a:\n    steps:\n      - run: echo hi\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_both_uses_and_prompt",
+      "yaml": "name: both_demo\njobs:\n  a:\n    uses: skill:demo/role.md\n    prompt: inline\n",
+      "expect_ok": false
+    },
+    {
+      "id": "invalid_neither_uses_nor_prompt",
+      "yaml": "name: neither_demo\njobs:\n  a:\n    name: empty_job\n",
+      "expect_ok": false
+    }
+  ],
+  "continuation_plan_cases": [
+    {
+      "id": "sequence_mid_invalidates_tail_only",
+      "spec": {
+        "name": "seq3",
+        "root": {
+          "type": "sequence",
+          "steps": [
+            { "type": "agent", "id": "a", "spec": { "name": "a", "system_prompt": "A" } },
+            { "type": "agent", "id": "b", "spec": { "name": "b", "system_prompt": "B" } },
+            { "type": "agent", "id": "c", "spec": { "name": "c", "system_prompt": "C" } }
+          ]
+        }
+      },
+      "node_id": "b",
+      "expect_ok": true,
+      "expected_invalidated": ["b", "c"]
+    },
+    {
+      "id": "parallel_sibling_stays_reusable",
+      "spec": {
+        "name": "par_then_merge",
+        "root": {
+          "type": "sequence",
+          "steps": [
+            {
+              "type": "parallel",
+              "branches": [
+                { "type": "agent", "id": "left", "spec": { "name": "left", "system_prompt": "L" } },
+                { "type": "agent", "id": "right", "spec": { "name": "right", "system_prompt": "R" } }
+              ]
+            },
+            { "type": "agent", "id": "merge", "spec": { "name": "merge", "system_prompt": "M" }, "inputs_from": ["left", "right"] }
+          ]
+        }
+      },
+      "node_id": "left",
+      "expect_ok": true,
+      "expected_invalidated": ["left", "merge"]
+    },
+    {
+      "id": "unknown_node_rejected",
+      "spec": {
+        "name": "seq1",
+        "root": { "type": "agent", "id": "only", "spec": { "name": "only", "system_prompt": "O" } }
+      },
+      "node_id": "missing",
+      "expect_ok": false
+    }
+  ],
+  "runtime_cases": [
+    {
+      "id": "dag_3_node_complete_and_deliver_result",
+      "scenario": "dag_3_node_complete",
+      "description": "3-node sequence workflow (A -> B -> C) completes, sets aggregate_delivered=true and status='completed' in journal, and delivers workflow_result to parent."
+    },
+    {
+      "id": "resume_run_mid_node_recomputes_tail_and_preserves_logs",
+      "scenario": "resume_run_mid_node",
+      "description": "After A -> B -> C completes, resume_run(node_id='B', message='revise') re-executes ONLY B and C (A stays untouched), updates journal status/result, and keeps B's prior messages in messages table."
+    },
+    {
+      "id": "resume_run_while_running_rejected_target_not_resumable",
+      "scenario": "resume_run_while_running_rejected",
+      "description": "Calling resume_run before workflow finishes (aggregate_delivered=false) raises RuntimeRequestError(code='target_not_resumable')."
+    }
+  ]
+}

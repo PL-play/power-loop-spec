@@ -1,0 +1,131 @@
+{
+  "suite": "inbox_transitions",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "store_cases": [
+    {
+      "id": "accept_wake_true_flips_idle_to_queued",
+      "scenario": "accept_wake_true",
+      "description": "Public accept(wake=True) flips idle -> queued and increments inbox_version, wake_inbox_seq, wake_pending_count, pending_count, pending_bytes."
+    },
+    {
+      "id": "accept_wake_false_keeps_idle_and_zero_wake_counters",
+      "scenario": "accept_wake_false",
+      "description": "accept(wake=False) increments inbox_version/pending_count/pending_bytes ONLY; execution_state stays idle and wake_pending_count/wake_inbox_seq stay 0."
+    },
+    {
+      "id": "accept_idempotent_duplicate_same_hash",
+      "scenario": "accept_idempotent_duplicate",
+      "description": "Re-sending same (session_id, message_id) with identical body/priority returns newly_accepted=false without incrementing counters."
+    },
+    {
+      "id": "accept_duplicate_different_body_raises_request_conflict",
+      "scenario": "accept_request_conflict",
+      "description": "Re-sending same (session_id, message_id) with a different body raises RuntimeRequestError(code='request_conflict')."
+    },
+    {
+      "id": "accept_public_reserved_prefix_rejected",
+      "scenario": "accept_reserved_prefix_rejected",
+      "description": "Public accept with message_id starting with res_/wfc_/sys_ raises RuntimeRequestError(code='invalid_options')."
+    },
+    {
+      "id": "claim_orders_urgent_before_normal",
+      "scenario": "priority_urgent_before_normal",
+      "description": "When normal and urgent pending items exist, claim delivers urgent ahead of normal."
+    },
+    {
+      "id": "waiting_continuation_then_resume_and_complete",
+      "scenario": "waiting_continuation_roundtrip",
+      "description": "Child session with an unfinished grandchild calling final(turn_passed=True) transitions its start input to waiting_continuation and releases to idle; once grandchild finishes, child's follow-up send settles waiting_continuation to delivered/completed."
+    },
+    {
+      "id": "cancel_voids_pending_inputs",
+      "scenario": "cancel_voids_pending",
+      "description": "Cancelling a queued session voids pending inputs (status='void', terminal_status='cancelled', delivered_send_index IS NULL) and resets session pending_count to 0."
+    },
+    {
+      "id": "child_final_delivers_agent_result_to_parent",
+      "scenario": "child_to_parent_result_delivery",
+      "description": "Completing a child session atomically inserts deterministic res_* agent_result row into parent follow_up_queue."
+    },
+    {
+      "id": "close_rejects_busy_and_voids_non_wake_pending_when_idle",
+      "scenario": "close_busy_and_idle",
+      "description": "close() raises SessionBusy when wake_pending_count > 0 or running; succeeds when idle with wake=0 pending items and voids them with error_code='session_closed'."
+    }
+  ],
+  "ddl_check_cases": [
+    {
+      "id": "sessions_reject_short_descriptor_hash",
+      "table": "sessions",
+      "mutation": "insert_short_descriptor_hash",
+      "expect_ok": false
+    },
+    {
+      "id": "sessions_reject_running_without_owner",
+      "table": "sessions",
+      "mutation": "insert_running_without_owner",
+      "expect_ok": false
+    },
+    {
+      "id": "sessions_reject_idle_with_owner",
+      "table": "sessions",
+      "mutation": "insert_idle_with_owner",
+      "expect_ok": false
+    },
+    {
+      "id": "sessions_reject_partial_owner_triad",
+      "table": "sessions",
+      "mutation": "insert_partial_owner_triad",
+      "expect_ok": false
+    },
+    {
+      "id": "sessions_reject_invalid_session_kind",
+      "table": "sessions",
+      "mutation": "insert_bad_session_kind",
+      "expect_ok": false
+    },
+    {
+      "id": "sessions_reject_next_seq_zero",
+      "table": "sessions",
+      "mutation": "insert_next_seq_zero",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_pending_with_delivered_send_index",
+      "table": "follow_up_queue",
+      "mutation": "insert_pending_with_delivered_send_index",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_void_without_terminal_status",
+      "table": "follow_up_queue",
+      "mutation": "insert_void_without_terminal_status",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_delivered_without_delivered_send_index",
+      "table": "follow_up_queue",
+      "mutation": "insert_delivered_without_delivered_send_index",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_delivered_terminal_missing_completed_at",
+      "table": "follow_up_queue",
+      "mutation": "insert_delivered_terminal_missing_completed_at",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_waiting_continuation_with_terminal_status",
+      "table": "follow_up_queue",
+      "mutation": "insert_waiting_continuation_with_terminal_status",
+      "expect_ok": false
+    },
+    {
+      "id": "inbox_reject_half_continuation_pair",
+      "table": "follow_up_queue",
+      "mutation": "insert_half_continuation_pair",
+      "expect_ok": false
+    }
+  ]
+}

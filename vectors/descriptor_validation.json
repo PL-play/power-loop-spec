@@ -1,0 +1,408 @@
+{
+  "suite": "descriptor_validation",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "cases": [
+    {
+      "id": "ident_valid_64",
+      "entity": "identifier",
+      "params": { "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "limit": 64 },
+      "expect_ok": true
+    },
+    {
+      "id": "ident_valid_unicode",
+      "entity": "identifier",
+      "params": { "value": "会话_01", "limit": 64 },
+      "expect_ok": true
+    },
+    {
+      "id": "ident_empty",
+      "entity": "identifier",
+      "params": { "value": "", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_too_long_65",
+      "entity": "identifier",
+      "params": { "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_leading_space",
+      "entity": "identifier",
+      "params": { "value": " abc", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_trailing_space",
+      "entity": "identifier",
+      "params": { "value": "abc ", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_newline_nonprintable",
+      "entity": "identifier",
+      "params": { "value": "abc\ndef", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_tab_nonprintable",
+      "entity": "identifier",
+      "params": { "value": "abc\tdef", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_nul_nonprintable",
+      "entity": "identifier",
+      "params": { "value": "abc\u0000def", "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "ident_non_string",
+      "entity": "identifier",
+      "params": { "value": 12345, "limit": 64 },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "target_ref_valid",
+      "entity": "target_ref",
+      "params": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+      "expect_ok": true
+    },
+    {
+      "id": "target_ref_empty_session",
+      "entity": "target_ref",
+      "params": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "" },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "input_ref_valid",
+      "entity": "input_ref",
+      "params": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1", "message_id": "msg_1" },
+      "expect_ok": true
+    },
+    {
+      "id": "input_ref_message_id_over_64",
+      "entity": "input_ref",
+      "params": {
+        "store_id": "store_0123456789abcdef0123456789abcdef",
+        "session_id": "sess_1",
+        "message_id": "m01234567890123456789012345678901234567890123456789012345678901234"
+      },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "trusted_actor_host_valid",
+      "entity": "trusted_actor",
+      "params": { "tenant_id": "t1", "principal_id": "u1", "session_id": null },
+      "expect_ok": true
+    },
+    {
+      "id": "trusted_actor_session_valid",
+      "entity": "trusted_actor",
+      "params": { "tenant_id": "t1", "principal_id": "u1", "session_id": "sess_1" },
+      "expect_ok": true
+    },
+    {
+      "id": "trusted_actor_bad_tenant",
+      "entity": "trusted_actor",
+      "params": { "tenant_id": " t1", "principal_id": "u1", "session_id": null },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "descriptor_agent_valid",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": "model/default@215",
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": { "temperature": 0 },
+        "host_context": {}
+      },
+      "expect_ok": true
+    },
+    {
+      "id": "descriptor_workflow_driver_null_model_valid",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "workflow_driver",
+        "definition_ref": "wf/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/none@215",
+        "hook_profile_ref": "hooks/none@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": true
+    },
+    {
+      "id": "descriptor_background_valid",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "background",
+        "definition_ref": "bg/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/bg@215",
+        "hook_profile_ref": "hooks/none@215",
+        "resource_profile_ref": "res/bg@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": true
+    },
+    {
+      "id": "descriptor_bad_schema_version",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 1,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": "model/default@215",
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_bad_kind",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "subagent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": "model/default@215",
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_missing_215_definition_ref",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default",
+        "model_profile_ref": "model/default@215",
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_missing_215_model_ref",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": "model/default@214",
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_missing_215_tool_ref",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/default",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_missing_215_hook_ref",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default",
+        "resource_profile_ref": "res/default@215",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_missing_215_resource_ref",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default",
+        "config": {},
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "definition_unavailable"
+    },
+    {
+      "id": "descriptor_nan_in_config",
+      "entity": "runtime_descriptor",
+      "params": {
+        "schema_version": 2,
+        "kind": "agent",
+        "definition_ref": "agent/default@215",
+        "model_profile_ref": null,
+        "tool_profile_ref": "tools/default@215",
+        "hook_profile_ref": "hooks/default@215",
+        "resource_profile_ref": "res/default@215",
+        "config": { "bad": "__NAN__" },
+        "host_context": {}
+      },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "packet_valid_work",
+      "entity": "transport_packet",
+      "params": {
+        "protocol_version": 43,
+        "namespace": "default",
+        "message_id": "msg_1",
+        "target": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+        "channel": "work",
+        "input_ref": null,
+        "payload": { "kind": "wake" }
+      },
+      "expect_ok": true
+    },
+    {
+      "id": "packet_bad_protocol_version",
+      "entity": "transport_packet",
+      "params": {
+        "protocol_version": 42,
+        "namespace": "default",
+        "message_id": "msg_1",
+        "target": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+        "channel": "work",
+        "input_ref": null,
+        "payload": null
+      },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "packet_bad_channel",
+      "entity": "transport_packet",
+      "params": {
+        "protocol_version": 43,
+        "namespace": "default",
+        "message_id": "msg_1",
+        "target": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+        "channel": "metrics",
+        "input_ref": null,
+        "payload": null
+      },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "packet_empty_namespace",
+      "entity": "transport_packet",
+      "params": {
+        "protocol_version": 43,
+        "namespace": "",
+        "message_id": "msg_1",
+        "target": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+        "channel": "output",
+        "input_ref": null,
+        "payload": null
+      },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "packet_oversize_publish_rejected",
+      "entity": "transport_packet_publish",
+      "params": {
+        "protocol_version": 43,
+        "namespace": "default",
+        "message_id": "msg_big",
+        "target": { "store_id": "store_0123456789abcdef0123456789abcdef", "session_id": "sess_1" },
+        "channel": "output",
+        "payload_padding_bytes": 1050000
+      },
+      "expect_ok": false,
+      "expected_error_code": "capacity_exceeded"
+    },
+    {
+      "id": "reserved_prefix_res",
+      "entity": "public_message_id",
+      "params": { "message_id": "res_123" },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "reserved_prefix_wfc",
+      "entity": "public_message_id",
+      "params": { "message_id": "wfc_123" },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "reserved_prefix_sys",
+      "entity": "public_message_id",
+      "params": { "message_id": "sys_123" },
+      "expect_ok": false,
+      "expected_error_code": "invalid_options"
+    },
+    {
+      "id": "public_message_id_valid",
+      "entity": "public_message_id",
+      "params": { "message_id": "usr_123" },
+      "expect_ok": true
+    }
+  ]
+}

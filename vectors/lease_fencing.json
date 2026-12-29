@@ -1,0 +1,37 @@
+{
+  "suite": "lease_fencing",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "cases": [
+    {
+      "id": "cold_claim_increments_epoch_and_sets_owner",
+      "scenario": "cold_claim",
+      "description": "Claiming a queued session transitions execution_state queued -> running, sets owner_epoch=1, and populates owner_node_id, owner_boot_id, owner_lease_until_ms."
+    },
+    {
+      "id": "concurrent_claim_blocked_while_lease_active",
+      "scenario": "concurrent_claim_blocked",
+      "description": "A second worker calling claim() while worker A holds an unexpired lease receives null and owner_epoch stays 1."
+    },
+    {
+      "id": "batch_renew_extends_lease_preserving_epoch",
+      "scenario": "batch_renew_preserves_epoch",
+      "description": "batch_renew(node_id, boot_id, ttl_s) advances owner_lease_until_ms while leaving owner_epoch unchanged."
+    },
+    {
+      "id": "expired_lease_discovered_and_reclaimed_with_epoch_2",
+      "scenario": "expired_lease_takeover",
+      "description": "After worker A's lease expires, discover_expired_leases returns the session and worker B reclaims it with owner_epoch=2 and is_reclaimed=true."
+    },
+    {
+      "id": "stale_worker_fenced_on_final_commit",
+      "scenario": "stale_worker_fenced_on_final",
+      "description": "Once worker B reclaims with owner_epoch=2, stale worker A (owner_epoch=1) attempting final() fails with SessionLeaseLost and leaves worker B's ownership intact."
+    },
+    {
+      "id": "graceful_release_enables_immediate_takeover",
+      "scenario": "graceful_release_takeover",
+      "description": "graceful_release(node_id, boot_id) zeros owner_lease_until_ms so worker B can immediately discover and reclaim the session with owner_epoch=2."
+    }
+  ]
+}

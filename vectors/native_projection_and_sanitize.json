@@ -1,0 +1,858 @@
+{
+  "suite": "native_projection_and_sanitize",
+  "spec_ref": "spec/04-projection-and-sql.md §1.3",
+  "schema_version": 18,
+  "protocol_version": 43,
+  "slim_tool_args_cases": [
+    {
+      "id": "emoji_codepoint_filter_drops_oversized_keys_without_placeholders_and_sorts_by_codepoint",
+      "raw_args": {
+        "\uff00": "wide",
+        "😀": "🎉🚀✨🌟🎯",
+        "path": "a.c",
+        "ok": "🎉🚀✨"
+      },
+      "arg_max_value_chars": 3,
+      "arg_max_total_chars": 240,
+      "expected": "{\"ok\":\"🎉🚀✨\",\"path\":\"a.c\"}"
+    },
+    {
+      "id": "nested_oversized_array_and_object_dropped_cleanly_while_small_object_kept_canonical",
+      "raw_args": {
+        "small_obj": { "z": 1, "a": 2 },
+        "big_obj": { "k1": "1234567890", "k2": "abcdefghij" },
+        "big_arr": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+      },
+      "arg_max_value_chars": 20,
+      "arg_max_total_chars": 240,
+      "expected": "{\"small_obj\":{\"a\":2,\"z\":1}}"
+    },
+    {
+      "id": "budget_shrink_deletes_largest_keys_first_with_zero_omitted_placeholders",
+      "raw_args": {
+        "len11": "123456789",
+        "len12": "1234567890",
+        "big": "11111111111111111111",
+        "flag": true
+      },
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 54,
+      "expected": "{\"flag\":true,\"len11\":\"123456789\",\"len12\":\"1234567890\"}"
+    },
+    {
+      "id": "budget_shrink_tiebreak_by_codepoint_key_order",
+      "raw_args": {
+        "alpha": "aaaaaaaaaaaaaaaaaaaa",
+        "delta": "dddddddddddddddddddd",
+        "gamma": "cccccccccccccccccccc"
+      },
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 35,
+      "expected": "{\"gamma\":\"cccccccccccccccccccc\"}"
+    },
+    {
+      "id": "budget_shrink_delete_all_falls_back_to_empty_object",
+      "raw_args": {
+        "very_long_key_name": "aaaaaaaaaaaaaaaaaaaa"
+      },
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 10,
+      "expected": "{}"
+    },
+    {
+      "id": "lone_surrogate_in_key_and_value_sanitized_and_fake_and_legacy_omitted_keys_stripped",
+      "raw_args": {
+        "_distilled": "recall_send(send_index=1, seq=2)",
+        "_grouped": 3,
+        "legacy": "<omitted>",
+        "k__LONE_SURROGATE__": "hi__LONE_SURROGATE__ok"
+      },
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{\"k\ufffd\":\"hi\ufffdok\"}"
+    },
+    {
+      "id": "valid_json_object_string_input_parsed_and_canonicalized",
+      "raw_args": "{ \"b\": 2, \"a\": 1 }",
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{\"a\":1,\"b\":2}"
+    },
+    {
+      "id": "invalid_json_or_non_object_or_nan_or_empty_falls_back_to_empty_object",
+      "raw_args": "{\"a\": NaN}",
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{}"
+    },
+    {
+      "id": "malformed_json_string_falls_back_to_empty_object",
+      "raw_args": "{bad",
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{}"
+    },
+    {
+      "id": "proto_key_safe_canonicalization",
+      "raw_args": "{\"__proto__\":{\"a\":1},\"x\":2}",
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{\"__proto__\":{\"a\":1},\"x\":2}"
+    },
+    {
+      "id": "null_and_array_fall_back_to_empty_object",
+      "raw_args": null,
+      "arg_max_value_chars": 120,
+      "arg_max_total_chars": 240,
+      "expected": "{}"
+    },
+    {
+      "id": "unlimited_mode_zero_caps_keeps_long_strings_intact",
+      "raw_args": {
+        "body": "0123456789abcdef0123456789abcdef"
+      },
+      "arg_max_value_chars": 0,
+      "arg_max_total_chars": 0,
+      "expected": "{\"body\":\"0123456789abcdef0123456789abcdef\"}"
+    }
+  ],
+  "policy_fingerprint_cases": [
+    {
+      "id": "default_v2_policy_fingerprint",
+      "config": {},
+      "expected_fingerprint": "53de29f11ac5badc95481bbd1804cbe4dff968504189bb9774336d6cfd575cb5",
+      "expected_tag": "53de29f11ac5badc"
+    },
+    {
+      "id": "recency_disabled_ignores_hot_window_for_kv_cache_fingerprint",
+      "config": {
+        "recency_aware": false,
+        "hot_window": 10
+      },
+      "expected_fingerprint": "53de29f11ac5badc95481bbd1804cbe4dff968504189bb9774336d6cfd575cb5",
+      "expected_tag": "53de29f11ac5badc"
+    },
+    {
+      "id": "custom_recency_aware_policy_fingerprint",
+      "config": {
+        "max_chars": 200,
+        "arg_max_value_chars": 80,
+        "arg_max_total_chars": 160,
+        "max_tools_per_batch": 8,
+        "recency_aware": true,
+        "hot_window": 4,
+        "render": { "tool_only_tail": "(done)" }
+      },
+      "expected_fingerprint": "56f5eccd948d07ab0b242c572a8f6e3f8aadf4870b2b04027b2a9b6c96fdf272",
+      "expected_tag": "56f5eccd948d07ab"
+    }
+  ],
+  "projection_render_cases": [
+    {
+      "id": "accepts_version_v2_rejects_0",
+      "mode": "accepts_version",
+      "rep_version": 2,
+      "row_version": 0,
+      "expected_accepted": false
+    },
+    {
+      "id": "accepts_version_v2_accepts_1",
+      "mode": "accepts_version",
+      "rep_version": 2,
+      "row_version": 1,
+      "expected_accepted": true
+    },
+    {
+      "id": "accepts_version_v2_accepts_2",
+      "mode": "accepts_version",
+      "rep_version": 2,
+      "row_version": 2,
+      "expected_accepted": true
+    },
+    {
+      "id": "accepts_version_v2_rejects_3",
+      "mode": "accepts_version",
+      "rep_version": 2,
+      "row_version": 3,
+      "expected_accepted": false
+    },
+    {
+      "id": "v2_parallel_then_mid_user_then_guard_rejected_and_tool_only_closing",
+      "mode": "project_and_render",
+      "send_index": 3,
+      "max_chars": 50,
+      "send_rows": [
+        { "seq": 10, "role": "user", "content": "check app and publish" },
+        {
+          "seq": 11,
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call_1", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"app.js\"}" } },
+            { "id": "call_2", "type": "function", "function": { "name": "bash", "arguments": "{\"command\":\"npm test\"}" } }
+          ]
+        },
+        { "seq": 12, "role": "tool", "tool_call_id": "call_1", "content": "console.log('ok')" },
+        { "seq": 13, "role": "tool", "tool_call_id": "call_2", "content": "PASS 65/65 tests" },
+        { "seq": 14, "role": "user", "content": "go ahead and publish now" },
+        {
+          "seq": 15,
+          "role": "assistant",
+          "content": "#3 [tools] app(action=publish)",
+          "meta": { "_guard_rejected": true }
+        },
+        {
+          "seq": 16,
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call_3", "type": "function", "function": { "name": "app", "arguments": "{\"action\":\"publish\"}" } },
+            { "id": "call_4", "type": "function", "function": { "name": "pass_turn", "arguments": "{\"reason\":\"published\"}" } }
+          ]
+        },
+        { "seq": 17, "role": "tool", "tool_call_id": "call_3", "content": "published v1" },
+        { "seq": 18, "role": "tool", "tool_call_id": "call_4", "content": "turn ended" }
+      ],
+      "expected_projected_rows": [
+        {
+          "kind": "user",
+          "send_index": 3,
+          "content": { "input": ["check app and publish"] },
+          "rendered_text": null
+        },
+        {
+          "kind": "project",
+          "send_index": 3,
+          "content": {
+            "tools": [
+              { "name": "read_file", "call_id": "call_1", "args": "{\"path\":\"app.js\"}", "result": "console.log('ok')", "seq": 12, "call_seq": 11 },
+              { "name": "bash", "call_id": "call_2", "args": "{\"command\":\"npm test\"}", "result": "PASS 65/65 tests", "seq": 13, "call_seq": 11 },
+              { "name": "__user__", "text": "go ahead and publish now", "seq": 14 },
+              { "name": "app", "call_id": "call_3", "args": "{\"action\":\"publish\"}", "result": "published v1", "seq": 17, "call_seq": 16 },
+              { "name": "pass_turn", "call_id": "call_4", "args": "{\"reason\":\"published\"}", "result": "turn ended", "seq": 18, "call_seq": 16 }
+            ],
+            "final_text": null
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "[#3] check app and publish" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s3_0", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"app.js\"}" } },
+            { "id": "pl_s3_1", "type": "function", "function": { "name": "bash", "arguments": "{\"command\":\"npm test\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s3_0", "name": "read_file", "content": "console.log('ok')" },
+        { "role": "tool", "tool_call_id": "pl_s3_1", "name": "bash", "content": "PASS 65/65 tests" },
+        { "role": "assistant", "content": "(turn completed)" },
+        { "role": "user", "content": "go ahead and publish now" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s3_3", "type": "function", "function": { "name": "app", "arguments": "{\"action\":\"publish\"}" } },
+            { "id": "pl_s3_4", "type": "function", "function": { "name": "pass_turn", "arguments": "{\"reason\":\"published\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s3_3", "name": "app", "content": "published v1" },
+        { "role": "tool", "tool_call_id": "pl_s3_4", "name": "pass_turn", "content": "turn ended" },
+        { "role": "assistant", "content": "(turn completed)" }
+      ]
+    },
+    {
+      "id": "v2_truncated_result_missing_result_and_final_text_without_hash_prefix",
+      "mode": "project_and_render",
+      "send_index": 2,
+      "max_chars": 10,
+      "send_rows": [
+        { "seq": 5, "role": "user", "content": "read log" },
+        {
+          "seq": 6,
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "c_log", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.log\"}" } },
+            { "id": "c_miss", "type": "function", "function": { "name": "stat_file", "arguments": "{\"path\":\"b.log\"}" } }
+          ]
+        },
+        { "seq": 7, "role": "tool", "tool_call_id": "c_log", "content": "0123456789ABCDEF" },
+        { "seq": 8, "role": "assistant", "content": "All good." }
+      ],
+      "expected_projected_rows": [
+        {
+          "kind": "user",
+          "send_index": 2,
+          "content": { "input": ["read log"] },
+          "rendered_text": null
+        },
+        {
+          "kind": "project",
+          "send_index": 2,
+          "content": {
+            "tools": [
+              { "name": "read_file", "call_id": "c_log", "args": "{\"path\":\"a.log\"}", "result": "0123456789…", "truncated": true, "seq": 7, "call_seq": 6 },
+              { "name": "stat_file", "call_id": "c_miss", "args": "{\"path\":\"b.log\"}", "result": "<missing>", "seq": null, "call_seq": 6 }
+            ],
+            "final_text": "All good."
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "[#2] read log" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s2_0", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.log\"}" } },
+            { "id": "pl_s2_1", "type": "function", "function": { "name": "stat_file", "arguments": "{\"path\":\"b.log\"}" } }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "pl_s2_0",
+          "name": "read_file",
+          "content": "0123456789…\n[truncated; recall_send(send_index=2, seq=7)]"
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "pl_s2_1",
+          "name": "stat_file",
+          "content": "<missing>"
+        },
+        { "role": "assistant", "content": "All good." }
+      ]
+    },
+    {
+      "id": "v1_legacy_row_tool_archive_group_summary_and_custom_projector_upgraded_natively",
+      "mode": "render_rows",
+      "rows": [
+        { "kind": "seed", "send_index": 0, "content": { "text": "seeded context" }, "rendered_text": null },
+        { "kind": "user", "send_index": 1, "content": { "human": ["legacy prompt"] }, "rendered_text": "[#1] legacy prompt" },
+        {
+          "kind": "project",
+          "send_index": 1,
+          "projector_version": 1,
+          "content": {
+            "tools": [
+              { "name": "read_file", "result": "", "args": "[1,2]" },
+              { "name": "bash", "seq": 9, "n": 4, "group_id": "g123", "seqs": [9, 11, 13, 15], "args": "{\"cmd\":\"ignored\"}", "s": "ran 4 checks" },
+              { "name": "bash", "seq": 16, "n": 2, "group_id": "g456", "s": "done\n（原文 recall_send(send_index=1, group_id=\"g456\")）" },
+              { "name": "archive_single", "s": "archived one line" },
+              { "name": "summary_tool", "summary": "brief one-liner" },
+              { "name": "custom_tool", "args": { "x": 1 }, "status": "ok", "count": 2 }
+            ],
+            "final_text": "Done checking."
+          },
+          "rendered_text": "#1 [tools] read_file(result=); ..."
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "seeded context" },
+        { "role": "user", "content": "[#1] legacy prompt" },
+        {
+          "role": "user",
+          "content": "[History digest · send #1 · read-only record; call recall_send(send_index=1, seq=S) for full call args & output]\n- read_file() -> (ok)\n- [group=g123, 4 calls] bash -> ran 4 checks [grouped 4 calls; recall_send(send_index=1, group_id=\"g123\")]\n- [group=g456, 2 calls] bash -> done （原文 recall_send(send_index=1, group_id=\"g456\")）\n- archive_single() -> archived one line\n- summary_tool() -> brief one-liner\n- custom_tool(x=1) -> {\"count\":2,\"status\":\"ok\"}"
+        },
+        { "role": "assistant", "content": "Done checking." }
+      ]
+    },
+    {
+      "id": "v2_oversized_args_routes_to_user_history_digest_with_memory_cues",
+      "mode": "project_and_render",
+      "send_index": 25,
+      "send_rows": [
+        { "seq": 134, "role": "user", "content": "fix travel-ai" },
+        {
+          "seq": 135,
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "c1", "type": "function", "function": { "name": "app", "arguments": "{\"action\":\"info\",\"app\":\"travel-ai-3\"}" } },
+            { "id": "c2", "type": "function", "function": { "name": "spawn_agent", "arguments": "{\"action\":\"create\",\"definition\":\"headless-liveapp-maker-v2\",\"name\":\"maker-travel-ai-fix\",\"task\":\"Verify the 7 uncommitted hotfix files in apps/travel-ai for receipt OCR and chunked planner timeout, run liveapp-qa check, and publish v2 release cleanly.\"}" } }
+          ]
+        },
+        { "seq": 136, "role": "tool", "tool_call_id": "c1", "content": "{\"slug\":\"travel-ai-3\",\"version\":1}" },
+        { "seq": 137, "role": "tool", "tool_call_id": "c2", "content": "{\"session_id\":\"ses_new\",\"newly_created\":true}" }
+      ],
+      "expected_projected_rows": [
+        {
+          "kind": "user",
+          "send_index": 25,
+          "content": { "input": ["fix travel-ai"] },
+          "rendered_text": null
+        },
+        {
+          "kind": "project",
+          "send_index": 25,
+          "content": {
+            "tools": [
+              { "name": "app", "call_id": "c1", "args": "{\"action\":\"info\",\"app\":\"travel-ai-3\"}", "result": "{\"slug\":\"travel-ai-3\",\"version\":1}", "seq": 136, "call_seq": 135 },
+              {
+                "name": "spawn_agent",
+                "call_id": "c2",
+                "args_condensed": true,
+                "arg_summary": "action=\"create\", definition=\"headless-liveapp-maker-v2\", name=\"maker-travel-ai-fix\", task(154c): \"Verify the 7 uncommitted hotfix files in apps/travel-ai for receipt OCR and chun…\"",
+                "result": "{\"session_id\":\"ses_new\",\"newly_created\":true}",
+                "seq": 137,
+                "call_seq": 135
+              }
+            ],
+            "final_text": null
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "[#25] fix travel-ai" },
+        {
+          "role": "user",
+          "content": "[History digest · send #25 · read-only record; call recall_send(send_index=25, seq=S) for full call args & output]\n- seq=136 app(action=\"info\", app=\"travel-ai-3\") -> {\"slug\":\"travel-ai-3\",\"version\":1}\n- seq=137 spawn_agent(action=\"create\", definition=\"headless-liveapp-maker-v2\", name=\"maker-travel-ai-fix\", task(154c): \"Verify the 7 uncommitted hotfix files in apps/travel-ai for receipt OCR and chun…\") -> {\"session_id\":\"ses_new\",\"newly_created\":true}"
+        },
+        { "role": "assistant", "content": "(turn completed)" }
+      ]
+    },
+    {
+      "id": "v2_legacy_omitted_row_detoxified_into_user_digest",
+      "mode": "render_rows",
+      "rows": [
+        { "kind": "user", "send_index": 23, "content": { "input": ["wake"] }, "rendered_text": null },
+        {
+          "kind": "project",
+          "send_index": 23,
+          "content": {
+            "tools": [
+              {
+                "name": "message_agent",
+                "args": "{\"delivery\":\"follow_up\",\"message\":\"<omitted>\",\"target_session_id\":\"ses_1\"}",
+                "result": "{\"state\":\"running\"}",
+                "seq": 102,
+                "call_seq": 101
+              }
+            ],
+            "final_text": null
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "[#23] wake" },
+        {
+          "role": "user",
+          "content": "[History digest · send #23 · read-only record; call recall_send(send_index=23, seq=S) for full call args & output]\n- seq=102 message_agent(delivery=\"follow_up\", target_session_id=\"ses_1\", (condensed)) -> {\"state\":\"running\"}"
+        },
+        { "role": "assistant", "content": "(turn completed)" }
+      ]
+    },
+    {
+      "id": "call_seq_breaks_max_batch_null_send_index_and_empty_project",
+      "mode": "render_rows",
+      "max_tools_per_batch": 2,
+      "rows": [
+        {
+          "kind": "project",
+          "send_index": null,
+          "content": {
+            "tools": [
+              { "name": "t1", "args": "{}", "result": "r1", "call_seq": 20 },
+              { "name": "t2", "args": "{}", "result": "r2", "call_seq": 20 },
+              { "name": "t3", "args": "{}", "result": "r3", "call_seq": 20 },
+              { "name": "t4", "args": "{}", "result": "r4", "call_seq": 25 },
+              { "name": "t5", "args": "{}", "result": "r5", "call_seq": null }
+            ],
+            "final_text": null
+          }
+        },
+        {
+          "kind": "project",
+          "send_index": 5,
+          "content": { "tools": [], "final_text": null }
+        }
+      ],
+      "expected_messages": [
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s0_0", "type": "function", "function": { "name": "t1", "arguments": "{}" } },
+            { "id": "pl_s0_1", "type": "function", "function": { "name": "t2", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s0_0", "name": "t1", "content": "r1" },
+        { "role": "tool", "tool_call_id": "pl_s0_1", "name": "t2", "content": "r2" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s0_2", "type": "function", "function": { "name": "t3", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s0_2", "name": "t3", "content": "r3" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s0_3", "type": "function", "function": { "name": "t4", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s0_3", "name": "t4", "content": "r4" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "pl_s0_4", "type": "function", "function": { "name": "t5", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s0_4", "name": "t5", "content": "r5" },
+        { "role": "assistant", "content": "(turn completed)" },
+        { "role": "assistant", "content": "(no output)" }
+      ]
+    },
+    {
+      "id": "include_tools_false_retains_mid_user_and_include_final_text_false_uses_tail",
+      "mode": "render_rows",
+      "render_config": { "include_tools": false, "include_final_text": false },
+      "rows": [
+        {
+          "kind": "project",
+          "send_index": 6,
+          "content": {
+            "tools": [
+              { "name": "bash", "result": "ok" },
+              { "name": "__user__", "text": "mid-turn reminder" }
+            ],
+            "final_text": "suppressed final"
+          }
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "mid-turn reminder" },
+        { "role": "assistant", "content": "(turn completed)" }
+      ]
+    },
+    {
+      "id": "v2_legacy_distilled_fake_key_detoxified_into_user_digest",
+      "mode": "render_rows",
+      "rows": [
+        {
+          "kind": "user",
+          "send_index": 12,
+          "content": { "input": ["check"] },
+          "rendered_text": null
+        },
+        {
+          "kind": "project",
+          "send_index": 12,
+          "content": {
+            "tools": [
+              {
+                "name": "read_file",
+                "args": "{\"_distilled\":\"recall_send(send_index=12, seq=3)\"}",
+                "result": "ok",
+                "seq": 3,
+                "call_seq": 2
+              }
+            ],
+            "final_text": "Checked."
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "[#12] check" },
+        {
+          "role": "user",
+          "content": "[History digest · send #12 · read-only record; call recall_send(send_index=12, seq=S) for full call args & output]\n- seq=3 read_file((condensed)) -> ok"
+        },
+        { "role": "assistant", "content": "Checked." }
+      ]
+    },
+    {
+      "id": "v2_grouped_long_body_and_mid_user_seq_preserved_in_digest",
+      "mode": "render_rows",
+      "max_chars": 40,
+      "rows": [
+        {
+          "kind": "project",
+          "send_index": 7,
+          "content": {
+            "tools": [
+              {
+                "name": "bash",
+                "seq": 20,
+                "n": 3,
+                "group_id": "g_long",
+                "s": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+              },
+              {
+                "name": "__user__",
+                "seq": 25,
+                "text": "urgent mid-turn note"
+              }
+            ],
+            "final_text": "Finished."
+          },
+          "rendered_text": null
+        }
+      ],
+      "expected_messages": [
+        {
+          "role": "user",
+          "content": "[History digest · send #7 · read-only record; call recall_send(send_index=7, seq=S) for full call args & output]\n- [group=g_long, 3 calls] bash -> abcdefghijklmnopqrstuvwxyz0123456789ABCD… [grouped 3 calls; recall_send(send_index=7, group_id=\"g_long\")]\n- [mid-send user · seq=25] urgent mid-turn note"
+        },
+        { "role": "assistant", "content": "Finished." }
+      ]
+    }
+  ],
+  "sanitize_request_messages_cases": [
+    {
+      "id": "invalid_overlong_colliding_empty_ids_and_name_sync",
+      "messages": [
+        { "role": "user", "content": "start", "_source_send_index": 1 },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call:bad.id/1 2", "type": "function", "function": { "name": "mcp.foo/bar", "arguments": "{\"k\":1}" } },
+            { "id": "call_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "type": "function", "function": { "name": " ok_tool ", "arguments": "not-json" } },
+            { "id": "call_dup", "type": "function", "function": { "name": "...", "arguments": "[1,2]" } },
+            { "id": "call_dup", "type": "function", "function": { "name": "dup_b", "arguments": "" } },
+            { "id": "", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } },
+            { "id": "", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } },
+            { "id": "drop_me", "type": "function", "function": { "name": "   ", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "call:bad.id/1 2", "name": "mcp.foo/bar", "content": "res1" },
+        { "role": "tool", "tool_call_id": "call_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "ok_tool", "content": "res2" },
+        { "role": "tool", "tool_call_id": "call_dup", "name": "...", "content": "res3a" },
+        { "role": "tool", "tool_call_id": "call_dup", "name": "dup_b", "content": "res3b" },
+        { "role": "tool", "tool_call_id": "call_dup", "name": "dup_extra", "content": "drop_duplicate" },
+        { "role": "tool", "tool_call_id": "", "name": "read_file", "content": "res_empty_0" },
+        { "role": "tool", "tool_call_id": "", "name": "read_file", "content": "res_empty_1" },
+        { "role": "tool", "tool_call_id": "orphan_id", "name": "ghost", "content": "drop" }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "start" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "cid_ee4746ea431051d2", "type": "function", "function": { "name": "mcp_foo_bar", "arguments": "{\"k\":1}" } },
+            { "id": "cid_b89ea86a90323b3c", "type": "function", "function": { "name": "ok_tool", "arguments": "{\"_raw\":\"not-json\"}" } },
+            { "id": "call_dup", "type": "function", "function": { "name": "tool", "arguments": "{\"_value\":[1,2]}" } },
+            { "id": "cid_c11af28791f98253", "type": "function", "function": { "name": "dup_b", "arguments": "{}" } },
+            { "id": "cid_3e5b745060bfdff3", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } },
+            { "id": "cid_98a06bee6a766fb2", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "cid_ee4746ea431051d2", "name": "mcp_foo_bar", "content": "res1" },
+        { "role": "tool", "tool_call_id": "cid_b89ea86a90323b3c", "name": "ok_tool", "content": "res2" },
+        { "role": "tool", "tool_call_id": "call_dup", "name": "tool", "content": "res3a" },
+        { "role": "tool", "tool_call_id": "cid_c11af28791f98253", "name": "dup_b", "content": "res3b" },
+        { "role": "tool", "tool_call_id": "cid_3e5b745060bfdff3", "name": "read_file", "content": "res_empty_0" },
+        { "role": "tool", "tool_call_id": "cid_98a06bee6a766fb2", "name": "read_file", "content": "res_empty_1" }
+      ]
+    },
+    {
+      "id": "kv_cache_prefix_shift_invariance_no_msg_idx_dependency",
+      "messages": [
+        { "role": "user", "content": "compacted earlier turns" },
+        { "role": "assistant", "content": "acknowledged" },
+        { "role": "user", "content": "next" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call:bad.id/1 2", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "call:bad.id/1 2", "name": "read_file", "content": "ok" }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "compacted earlier turns" },
+        { "role": "assistant", "content": "acknowledged" },
+        { "role": "user", "content": "next" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "cid_ee4746ea431051d2", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "cid_ee4746ea431051d2", "name": "read_file", "content": "ok" }
+      ]
+    },
+    {
+      "id": "leading_dropped_msgs_preserve_leading_system_and_merge_consecutive_roles",
+      "messages": [
+        { "role": "assistant", "content": "" },
+        { "role": "tool", "tool_call_id": "orphan_lead", "content": "drop" },
+        { "role": "system", "content": "sys A" },
+        { "role": "system", "content": "sys B" },
+        { "role": "user", "content": "u1" },
+        { "role": "user", "content": "u2" },
+        { "role": "system", "content": "mid sys" },
+        { "role": "system_notice", "content": "notice one" },
+        { "role": "user", "content": "[system_notice · already]", "meta": { "kind": "system_notice" } },
+        { "role": "system_notice", "content": "   " }
+      ],
+      "expected_messages": [
+        { "role": "system", "content": "sys A\n\nsys B" },
+        { "role": "user", "content": "u1\n\nu2\n\n[System Context]\nmid sys\n\n[system_notice · notice one]\n\n[system_notice · already]" }
+      ]
+    },
+    {
+      "id": "non_string_arguments_strict_nan_and_trailing_dangling_closure",
+      "messages": [
+        { "role": "user", "content": "run" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "c1", "type": "function", "function": { "name": "t_obj", "arguments": { "b": 2, "a": 1 } } },
+            { "id": "c2", "type": "function", "function": { "name": "t_null", "arguments": null } },
+            { "id": "c3", "type": "function", "function": { "name": "t_num", "arguments": 42 } },
+            { "id": "c4", "type": "function", "function": { "name": "t_nan", "arguments": "{\"x\": NaN}" } }
+          ]
+        }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "run" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "c1", "type": "function", "function": { "name": "t_obj", "arguments": "{\"a\":1,\"b\":2}" } },
+            { "id": "c2", "type": "function", "function": { "name": "t_null", "arguments": "{}" } },
+            { "id": "c3", "type": "function", "function": { "name": "t_num", "arguments": "{\"_value\":42}" } },
+            { "id": "c4", "type": "function", "function": { "name": "t_nan", "arguments": "{\"_raw\":\"{\\\"x\\\": NaN}\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "c1", "name": "t_obj", "content": "[interrupted: tool result missing]" },
+        { "role": "tool", "tool_call_id": "c2", "name": "t_null", "content": "[interrupted: tool result missing]" },
+        { "role": "tool", "tool_call_id": "c3", "name": "t_num", "content": "[interrupted: tool result missing]" },
+        { "role": "tool", "tool_call_id": "c4", "name": "t_nan", "content": "[interrupted: tool result missing]" }
+      ]
+    },
+    {
+      "id": "dangling_closure_empty_assistant_drop_mid_system_and_cross_model_reasoning",
+      "target_model": "model-b",
+      "messages": [
+        { "role": "system", "content": "base sys" },
+        { "role": "user", "content": "hi" },
+        { "role": "assistant", "content": "", "thinking_blocks": [{ "type": "thinking", "thinking": "t", "signature": "s" }] },
+        { "role": "assistant", "content": "part1", "reasoning_content": "old chain", "_reasoning_model": "model-a" },
+        { "role": "assistant", "content": "part2", "reasoning_content": "same model chain", "_reasoning_model": "model-b" },
+        {
+          "role": "assistant",
+          "content": "part3",
+          "reasoning_content": "empty origin strip",
+          "_reasoning_model": "",
+          "tool_calls": [
+            { "id": "call_open", "type": "function", "function": { "name": "bash", "arguments": "{}" } }
+          ]
+        },
+        { "role": "system", "name": "memory_notes", "content": "remember X" }
+      ],
+      "expected_messages": [
+        { "role": "system", "content": "base sys" },
+        { "role": "user", "content": "hi" },
+        {
+          "role": "assistant",
+          "content": "part1\n\npart2\n\npart3",
+          "reasoning_content": "same model chain",
+          "tool_calls": [
+            { "id": "call_open", "type": "function", "function": { "name": "bash", "arguments": "{}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "call_open", "name": "bash", "content": "[interrupted: tool result missing]" },
+        { "role": "user", "name": "memory_notes", "content": "[Recalled Memory]\nremember X" }
+      ]
+    },
+    {
+      "id": "strict_fold_preserves_assistant_text_multi_tools_and_latest_active_round",
+      "strict": true,
+      "messages": [
+        { "role": "user", "content": "turn 1" },
+        {
+          "role": "assistant",
+          "content": "checking now",
+          "tool_calls": [
+            { "id": "pl_s1_0", "type": "function", "function": { "name": "app", "arguments": "{\"action\":\"info\"}" } },
+            { "id": "pl_s1_1", "type": "function", "function": { "name": "bash", "arguments": "{\"command\":\"ls\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "pl_s1_0", "name": "app", "content": "app ok" },
+        { "role": "tool", "tool_call_id": "pl_s1_1", "name": "bash", "content": "line1\nline2" },
+        { "role": "assistant", "content": "(turn completed)" },
+        { "role": "user", "content": "turn 2" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "live_1", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "live_1", "name": "read_file", "content": "active result" }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "turn 1" },
+        {
+          "role": "assistant",
+          "content": "checking now\n[Archived history] Earlier step used tool \"app\" and got result: app ok\n[Archived history] Earlier step used tool \"bash\" and got result: line1 line2\n\n(turn completed)"
+        },
+        { "role": "user", "content": "turn 2" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "live_1", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a.txt\"}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "live_1", "name": "read_file", "content": "active result" }
+      ]
+    },
+    {
+      "id": "unicode_astral_emoji_tool_name_single_underscore",
+      "messages": [
+        { "role": "user", "content": "run emoji tool" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call_emoji", "type": "function", "function": { "name": "a😀b", "arguments": "{\"k\":1}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "call_emoji", "name": "a😀b", "content": "ok" }
+      ],
+      "expected_messages": [
+        { "role": "user", "content": "run emoji tool" },
+        {
+          "role": "assistant",
+          "content": "",
+          "tool_calls": [
+            { "id": "call_emoji", "type": "function", "function": { "name": "a_b", "arguments": "{\"k\":1}" } }
+          ]
+        },
+        { "role": "tool", "tool_call_id": "call_emoji", "name": "a_b", "content": "ok" }
+      ]
+    }
+  ],
+  "request_repair_kind_cases": [
+    { "id": "status_413_is_context", "status_code": 413, "detail": "payload too large", "expected_kind": "context" },
+    { "id": "status_400_context_length", "status_code": 400, "detail": "This model's maximum context length is 128000 tokens", "expected_kind": "context" },
+    { "id": "status_400_chinese_context_overflow", "status_code": 400, "detail": "请求失败：上下文超长请缩减输入", "expected_kind": "context" },
+    { "id": "status_400_token_limit_and_request_too_large", "status_code": 400, "detail": "request_too_large: exceeds token limit", "expected_kind": "context" },
+    { "id": "status_400_context_takes_precedence_over_format", "status_code": 400, "detail": "messages prompt is too long for context window", "expected_kind": "context" },
+    { "id": "status_400_tool_call_format", "status_code": 400, "detail": "Invalid tool_call_id in messages[3]", "expected_kind": "format" },
+    { "id": "status_400_tool_use_unexpected_role", "status_code": 400, "detail": "unexpected role after tool_use block", "expected_kind": "format" },
+    { "id": "status_422_roles_must", "status_code": 422, "detail": "Conversation roles must alternate user/assistant", "expected_kind": "format" },
+    { "id": "status_401_not_repairable", "status_code": 401, "detail": "invalid api key messages", "expected_kind": null },
+    { "id": "status_null_not_repairable", "status_code": null, "detail": "context_length exceeded", "expected_kind": null },
+    { "id": "status_400_unrelated_not_repairable", "status_code": 400, "detail": "model does not exist", "expected_kind": null }
+  ]
+}
