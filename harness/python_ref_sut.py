@@ -736,6 +736,149 @@ class PythonRefSUT:
                 assert qrow["status"] == "void" and qrow["terminal_status"] == "cancelled" and qrow["error_code"] == "session_closed"
                 return {"passed": True, "details": {"lifecycle": s["lifecycle"], "error_code": qrow["error_code"]}}
 
+            if scenario == "rewake_quota_reopen_and_exhaust":
+                call_ref = MessageRef(store.store_id, target.session_id, 1, 1, "assistant", "tc_rw1", 1, 0)
+                parent_actor = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref, tool_call_id="tc_rw1")
+                ac_desc = _make_descriptor(config={"child_spec": {"auto_close": True}})
+                child_target, start_ref, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor, call_ref=call_ref,
+                    tool_call_id="tc_rw1", body="child task", require_assistant_call=False,
+                )
+                cb1 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                assert cb1 is not None
+                # Stamp unclosed outbound message_agent seq on child route
+                srow = await store._db.fetchone(f"SELECT result_route_json, next_seq FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,))
+                route = json.loads(srow["result_route_json"])
+                route["last_outbound_msg_seq"] = max(int(srow["next_seq"]) - 1, 1)
+                route["last_outbound_msg_id"] = "msg_c2p_1"
+                await store._db.execute(
+                    f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?",
+                    (json.dumps(route, separators=(",", ":")), child_target.session_id),
+                )
+                fb1 = await port.final(cb1, status="completed", final_text="turn1 done", deliver_to_parent=True)
+                assert fb1.auto_closed is True and fb1.unclosed_message_agent is True and fb1.rewake_remaining == 1
+                s1 = await store._db.fetchone(f"SELECT lifecycle, result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,))
+                r1 = json.loads(s1["result_route_json"])
+                assert s1["lifecycle"] == "closed" and r1.get("rewake_quota") == 1 and "last_outbound_msg_seq" not in r1
+                res_id1 = result_message_id(child_target, start_ref, cb1.send_index, "agent_result")
+                prow1 = await store._db.fetchone(f"SELECT content_json FROM {store.t.follow_up_queue} WHERE session_id=? AND item_id=?", (target.session_id, res_id1))
+                p1_body = json.loads(prow1["content_json"])
+                assert p1_body.get("unclosed_message_agent") is True and p1_body.get("rewake_remaining") == 1 and p1_body.get("notice")
+                # wake=False must NOT burn rewake_quota
+                wake_false_err = None
+                try:
+                    await port.accept(child_target, "silent", message_id="msg_p2c_nowake", actor=parent_actor, wake=False)
+                except RuntimeRequestError as exc:
+                    wake_false_err = exc.code
+                assert wake_false_err == "session_closed"
+                # Direct parent accept(wake=True) reopens 1 -> 0
+                rcpt2 = await port.accept(child_target, "Option A", message_id="msg_p2c_reopen", actor=parent_actor, wake=True)
+                assert rcpt2.newly_accepted is True
+                s2 = await store._db.fetchone(f"SELECT lifecycle, execution_state, result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,))
+                assert s2["lifecycle"] == "open" and s2["execution_state"] == "queued"
+                assert "rewake_quota" not in json.loads(s2["result_route_json"])
+                cb2 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                assert cb2 is not None
+                fb2 = await port.final(cb2, status="completed", final_text="turn2 done", deliver_to_parent=True)
+                assert fb2.auto_closed is True and fb2.unclosed_message_agent is False
+                # Now closed with quota=0: new message fails session_closed, idempotent retry succeeds!
+                closed_err = None
+                try:
+                    await port.accept(child_target, "Another", message_id="msg_p2c_after", actor=parent_actor, wake=True)
+                except RuntimeRequestError as exc:
+                    closed_err = exc.code
+                assert closed_err == "session_closed"
+                rcpt_retry = await port.accept(child_target, "Option A", message_id="msg_p2c_reopen", actor=parent_actor, wake=True)
+                assert rcpt_retry.newly_accepted is False
+                return {"passed": True, "details": {"reopened": True, "retry_newly_accepted": rcpt_retry.newly_accepted}}
+
+            if scenario == "rewake_quota_cleared_by_close_and_cancel":
+                call_ref1 = MessageRef(store.store_id, target.session_id, 1, 1, "assistant", "tc_cl1", 1, 0)
+                parent_actor1 = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref1, tool_call_id="tc_cl1")
+                ac_desc = _make_descriptor(config={"child_spec": {"auto_close": True}})
+                c1, _, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor1, call_ref=call_ref1,
+                    tool_call_id="tc_cl1", body="task1", require_assistant_call=False,
+                )
+                b1 = await port.claim(c1, node_id="n1", boot_id="b1", ttl_s=30.0)
+                r = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (c1.session_id,)))["result_route_json"])
+                r["last_outbound_msg_seq"] = 1
+                await store._db.execute(f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?", (json.dumps(r), c1.session_id))
+                await port.final(b1, status="completed", final_text="d1", deliver_to_parent=True)
+                # Explicit close() on closed(rewake_quota=1) must strip quota
+                await port.close(c1, actor=parent_actor1)
+                err1 = None
+                try:
+                    await port.accept(c1, "hi", message_id="msg_after_close", actor=parent_actor1, wake=True)
+                except RuntimeRequestError as exc:
+                    err1 = exc.code
+                assert err1 == "session_closed"
+                # Subtree cancel on parent must strip quota on closed(rewake_quota=1) child c2
+                call_ref2 = MessageRef(store.store_id, target.session_id, 2, 1, "assistant", "tc_cl2", 1, 0)
+                parent_actor2 = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref2, tool_call_id="tc_cl2")
+                c2, _, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor2, call_ref=call_ref2,
+                    tool_call_id="tc_cl2", body="task2", require_assistant_call=False,
+                )
+                b2 = await port.claim(c2, node_id="n1", boot_id="b1", ttl_s=30.0)
+                r2 = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (c2.session_id,)))["result_route_json"])
+                r2["last_outbound_msg_seq"] = 1
+                await store._db.execute(f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?", (json.dumps(r2), c2.session_id))
+                await port.final(b2, status="completed", final_text="d2", deliver_to_parent=True)
+                await port.cancel(target, scope="subtree", actor=actor, cancel_by="user", reason="stop")
+                err2 = None
+                try:
+                    await port.accept(c2, "hi2", message_id="msg_after_cancel", actor=parent_actor2, wake=True)
+                except RuntimeRequestError as exc:
+                    err2 = exc.code
+                assert err2 == "session_closed"
+                return {"passed": True, "details": {"after_close": err1, "after_cancel": err2}}
+
+            if scenario == "parent_msg_direction_and_non_completed_cleanup":
+                call_ref = MessageRef(store.store_id, target.session_id, 1, 1, "assistant", "tc_dir", 1, 0)
+                parent_actor = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref, tool_call_id="tc_dir")
+                ac_desc = _make_descriptor(config={"child_spec": {"auto_close": True}})
+                child_target, _, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor, call_ref=call_ref,
+                    tool_call_id="tc_dir", body="task", require_assistant_call=False,
+                )
+                cb1 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                r = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,)))["result_route_json"])
+                r["last_outbound_msg_seq"] = 1
+                await store._db.execute(f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?", (json.dumps(r), child_target.session_id))
+                # Failed terminal final() MUST clear last_outbound_msg_seq and NOT auto_close
+                fb_fail = await port.final(cb1, status="failed", error="boom", deliver_to_parent=True)
+                assert fb_fail.auto_closed is False
+                r_after_fail = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,)))["result_route_json"])
+                assert "last_outbound_msg_seq" not in r_after_fail
+                # Next turn: simulate grandchild system_notice with msg_ prefix + new outbound stamp -> must NOT falsely close
+                await port.accept(child_target, "grandchild note", message_id="msg_gc_note", actor=actor, kind="system_notice", wake=True)
+                cb2 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                r2 = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,)))["result_route_json"])
+                r2["last_outbound_msg_seq"] = 1
+                await store._db.execute(f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?", (json.dumps(r2), child_target.session_id))
+                fb2 = await port.final(cb2, status="completed", final_text="ok", deliver_to_parent=True)
+                assert fb2.unclosed_message_agent is True and fb2.rewake_remaining == 1
+                return {"passed": True, "details": {"unclosed_after_sys_notice": fb2.unclosed_message_agent}}
+
+            if scenario == "queued_parent_reply_closes_unclosed_message":
+                call_ref = MessageRef(store.store_id, target.session_id, 1, 1, "assistant", "tc_qr", 1, 0)
+                parent_actor = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref, tool_call_id="tc_qr")
+                ac_desc = _make_descriptor(config={"child_spec": {"auto_close": True}})
+                child_target, _, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor, call_ref=call_ref,
+                    tool_call_id="tc_qr", body="task", require_assistant_call=False,
+                )
+                cb1 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                r = json.loads((await store._db.fetchone(f"SELECT result_route_json FROM {store.t.sessions} WHERE session_id=?", (child_target.session_id,)))["result_route_json"])
+                r["last_outbound_msg_seq"] = 1
+                await store._db.execute(f"UPDATE {store.t.sessions} SET result_route_json=? WHERE session_id=?", (json.dumps(r), child_target.session_id))
+                # Parent replies while child is still running (queued in follow_up_queue)
+                await port.accept(child_target, "parent reply", message_id="msg_p2c_queued", actor=parent_actor, kind="user", wake=True)
+                fb1 = await port.final(cb1, status="completed", final_text="done1", deliver_to_parent=True)
+                assert fb1.unclosed_message_agent is False and fb1.auto_closed is False
+                return {"passed": True, "details": {"unclosed_when_queued": fb1.unclosed_message_agent}}
+
             raise RuntimeRequestError("invalid_options", f"unknown inbox scenario {scenario!r}")
         finally:
             await store.close()

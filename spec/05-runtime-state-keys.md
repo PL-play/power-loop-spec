@@ -33,14 +33,28 @@ Primary key: `(session_id, state_key)`. Indexed by `{p}idx_runtime_state_key (st
 
 ---
 
-## 2. Subagent Observability & Messaging Contracts (`14.13.0`)
+## 2. Subagent Observability, Non-Blocking `message_agent` & Unified `auto_close` Rewake Quota (`0 / 1 / ∞`)
 
-1. **`spawn_agent` `auto_close`**:
-   - Child descriptors may carry auto-close semantics so completed leaf subagents automatically close once their final result is delivered to the parent (`FinalBatch.auto_closed`).
-2. **`message_agent` `follow_up` vs `steer`**:
+1. **Purely non-blocking `message_agent` & direction contract**:
+   - `message_agent` (`action = "send"`) is strictly non-blocking: it enqueues a message and returns immediately without suspending the child loop or withholding `agent_result`.
    - `follow_up`: enqueues a normal-priority input (`priority = "normal"`) processed in order.
-   - `steer`: enqueues an urgent-priority input (`priority = "urgent"`) delivered ahead of queued normal inputs or absorbed mid-turn on tool boundaries.
-3. **Child tree observability**:
+   - `steer`: enqueues an urgent-priority input (`priority = "urgent"`) delivered ahead of queued normal inputs (or absorbed mid-turn on tool boundaries where supported).
+   - **Direction envelope invariant**: `child_to_parent` MUST enqueue with `kind = "system_notice"` and `item_id` prefix `"ma_"` or `"msg_"`; `parent_to_child` MUST enqueue with `kind = "user"` and `item_id` prefix `"ma_"` or `"msg_"`. Inbound parent-reply detection MUST require `is_parent_agent_message(kind, item_id) := (kind == "user" and item_id.startswith(("ma_", "msg_")))` so grandchild `L2 -> L1` `system_notice` messages NEVER falsely close an unclosed `L1 -> L0` message.
+   - Target argument accepts `target_session_id` (primary) and `target` (backward-compatible alias); missing both or passing two conflicting non-empty values MUST raise `RuntimeRequestError("invalid_options")`.
+2. **Unified `auto_close` rewake quota (`0 / 1 / ∞`) — 0 DDL (`sessions.result_route_json`)**:
+   - No extra external `max_rewakes` or `wait_for_reply` parameters; `spawn_agent` exposes only `auto_close: boolean` (default `false`).
+   - Child sessions (`parent_session_id IS NOT NULL`) track four dynamic keys in `sessions.result_route_json` (stripped from creation idempotency comparisons):
+     - `last_outbound_msg_seq` & `last_outbound_msg_id`: stamped before child→parent `message_agent` delivery (compensated on `RuntimeRequestError` iff `last_outbound_msg_id == message_id`), preserved across `waiting_continuation`, and cleared on every non-waiting terminal `final()` and `recover()`.
+     - `last_inbound_parent_msg_seq`: recorded across `accept_and_claim`, `claim`, `reclaim_running`, and `claim_follow_up` whenever a child absorbs an `is_parent_agent_message(kind, item_id)` row, merged in `final()`, persisted across `waiting_continuation`, and cleared on every non-waiting terminal `final()` and `recover()`.
+     - `rewake_quota`: omitted (`0`) for normal `auto_close = true` completions without unclosed outbound messages; set to `1` when `auto_closed = True && delivery_error is None && unclosed_message_agent = True` (session still transitions to `lifecycle = 'closed'` so default active `list` stays clean); decremented `1 -> 0` atomically on direct-parent `accept(wake=True)`; cleared on explicit `close()`, `set_lifecycle('closed')`, `cancel(scope='self'|'subtree')`, and `closed` descendant sweeps.
+   - **Unclosed detection & queued-reply guard**: On `eff_status == 'completed'` and `!awaiting_continuation`, `cand = (last_outbound_msg_seq is not None and last_in <= last_outbound_msg_seq)`. If `cand` and `wake_pending_count > 0`, check `EXISTS` in `{p}follow_up_queue` for a `pending` row matching `kind='user' AND (item_id LIKE 'ma!_%' ESCAPE '!' OR item_id LIKE 'msg!_%' ESCAPE '!')`; if present, `unclosed_message_agent = False`.
+   - **Normative `agent_result` payload**: When `!unclosed_message_agent`, omit `unclosed_message_agent`, `rewake_remaining`, and `notice`. When `unclosed_message_agent == True` and `agent_result` is delivered:
+     - `will_auto_close`: `unclosed_message_agent: true`, `rewake_remaining: 1`, `notice: "Child finished turn with an unclosed message_agent; session auto-closed with 1 rewake remaining (call message_agent to wake and continue once, or ignore if no reply is needed)."`
+     - `!auto_close_flag`: `unclosed_message_agent: true`, `rewake_remaining: "unlimited"`, `notice: "Child finished turn with an unclosed message_agent; session remains open (call message_agent to reply and continue, or ignore if no reply is needed)."`
+     - `auto_close_flag && !will_auto_close`: `unclosed_message_agent: true`, `rewake_remaining: 1`, `notice: "Child finished turn with an unclosed message_agent; auto-close is currently deferred so session remains open (call message_agent to reply and continue, or ignore if no reply is needed)."`
+3. **Subtree subscription propagation & observability**:
+   - Dynamic `unsubscribe` (`isRemove`) MUST also prune `lifecycle = 'closed'` agent descendants with `rewake_quota >= 1` (both `descriptor_json` and `next_descriptor_json`, keeping `lifecycle = 'closed'`). Dynamic `subscribe` (`isAdd`) targeting `"all"` (or an open ancestor) with `include_future = True` MUST also propagate to `closed(rewake_quota >= 1)` descendants with silent limit capping (`raise_on_limit = False`); direct `subscribe` targeting a closed child still raises `session_closed`.
+   - Default active child `list` (`include_closed = false`) excludes `closed` sessions (including `rewake_quota = 1`). `status`, `inspect` (CLI & runtime), and `list(include_closed = true)` expose `"rewake_remaining": <int>` whenever `rewake_quota > 0`.
    - Parent sessions can inspect child trees (`idx_sessions_parent`, `idx_sessions_root`), child `todo` runtime state, status, and paginated child `{p}messages`.
 
 ---

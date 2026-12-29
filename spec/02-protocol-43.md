@@ -158,6 +158,7 @@ All formulas below use `sha256_canonical(...)` defined in §1:
 | Subtree event `subtree_event_message_id` (tool) | `"sub_evt:" + sha256_canonical(["sub_evt.v1", store_id, subscriber_sid, source_sid, norm_send_index, tool_call_id or "", event_type])[:48]` |
 | Workflow journal node key | `"workflow:node:" + sha256_canonical(["workflow_journal_node", driver.store_id, driver.session_id, run_id, node_path, iteration_path, attempt, continuation])` |
 | Inline fold dedup hash (`fold_dedup_hash`) | `sha256(utf8(key if isinstance(key, str) else json.dumps(key, ensure_ascii=False, sort_keys=True)))[:12]` *(Note: non-string keys use Python default `json.dumps` separators `(", ", ": ")`)* |
+| `message_agent` direction envelope contract | Parent→child (`parent_to_child`) MUST enqueue with `follow_up_queue.kind = "user"` and `item_id` prefixed with `"ma_"` or `"msg_"`; child→parent (`child_to_parent`) MUST enqueue with `follow_up_queue.kind = "system_notice"` and `item_id` prefixed with `"ma_"` or `"msg_"`. |
 
 ---
 

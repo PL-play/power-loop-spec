@@ -52,6 +52,26 @@
       "id": "close_rejects_busy_and_voids_non_wake_pending_when_idle",
       "scenario": "close_busy_and_idle",
       "description": "close() raises SessionBusy when wake_pending_count > 0 or running; succeeds when idle with wake=0 pending items and voids them with error_code='session_closed'."
+    },
+    {
+      "id": "rewake_quota_reopen_exhaust_and_idempotent_retry",
+      "scenario": "rewake_quota_reopen_and_exhaust",
+      "description": "auto_close=true child with unclosed outbound message_agent closes with rewake_quota=1 and notice in agent_result; wake=False is rejected without burning quota; parent accept(wake=True) atomically reopens 1->0; send #2 closes with quota=0; new message throws session_closed while idempotent retry of send #2 message_id still succeeds."
+    },
+    {
+      "id": "rewake_quota_cleared_by_close_and_subtree_cancel",
+      "scenario": "rewake_quota_cleared_by_close_and_cancel",
+      "description": "Explicit close() on a closed(rewake_quota=1) child and cancel(scope='subtree') on its parent both strip rewake_quota so subsequent parent accepts fail with session_closed."
+    },
+    {
+      "id": "grandchild_system_notice_no_false_close_and_failed_cleanup",
+      "scenario": "parent_msg_direction_and_non_completed_cleanup",
+      "description": "Grandchild system_notice with msg_/ma_ prefix does NOT close an unclosed child->parent outbound message, and a failed terminal final() clears last_outbound_msg_seq so a subsequent completed send emits no spurious unclosed notice."
+    },
+    {
+      "id": "queued_parent_reply_closes_unclosed_message_at_final",
+      "scenario": "queued_parent_reply_closes_unclosed_message",
+      "description": "When a child with last_outbound_msg_seq finishes a turn while a pending kind='user' parent message_agent reply is already queued, final() marks unclosed_message_agent=False and omits the unclosed notice."
     }
   ],
   "ddl_check_cases": [

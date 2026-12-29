@@ -12,11 +12,19 @@
 `open` → `suspended` | `closing` → `closed`.
 
 - **`open`**: accepts inputs, can be claimed and executed.
-- **`suspended`**: rejects `accept()` with `RuntimeRequestError("session_suspended")`; descriptor may still be configured.
-- **`closing` / `closed`**: rejects `accept()` with `RuntimeRequestError("session_closed")`.
-- **`close(target, actor)`**:
-  - Idempotent if already `closed`.
-  - Raises `SessionBusy` if `execution_state != 'idle'`, `wake_pending_count > 0`, any row in `{p}follow_up_queue` has `status = 'waiting_continuation'`, or any child with `cancel_propagation = 'linked'` has `lifecycle IN ('open', 'suspended')`.
+- **`suspended`**: rejects `accept()` with `RuntimeRequestError("session_suspended")` (after checking `(session_id, item_id)` idempotency first); descriptor may still be configured.
+- **`closing`**: rejects `accept()` with `RuntimeRequestError("session_closed")` (after idempotency check).
+- **`closed`**: rejects `accept()` with `RuntimeRequestError("session_closed")` (after idempotency check), **except** when all of the following hold simultaneously (atomic direct-parent reopen):
+  1. `wake = True` (`wake = 1`),
+  2. `session_kind = 'agent'` (non-`workflow_node`), `execution_state = 'idle'`,
+  3. Caller is the direct parent (`actor.session_id == child.parent_session_id`),
+  4. `child.result_route_json.rewake_quota >= 1`,
+  5. Under deep-first locks (**child first, then direct parent**), `parent.lifecycle == 'open'`.
+  When satisfied, `accept()` atomically decrements `rewake_quota` by 1 (deleting the key when `0`), promotes `next_descriptor_json ?? descriptor_json` (pruning expired subscription TTLs), transitions `lifecycle: 'closed' -> 'open'` and `execution_state: 'idle' -> 'queued'`, and enqueues the input (`need_wake = True`).
+- **`close(target, actor)`** & **`set_lifecycle(target, 'closed')`**:
+  - Idempotent if already `closed`, **and MUST strip** `rewake_quota`, `last_outbound_msg_seq`, `last_outbound_msg_id`, and `last_inbound_parent_msg_seq` from `result_route_json` even when `lifecycle` is already `'closed'` (so explicitly closed sessions are permanently non-revivable).
+  - Internal post-`final()` `auto_close` descendant sweeps preserve the freshly granted `rewake_quota` on the just-auto-closed `target` itself while clearing quotas on its descendants.
+  - Raises `SessionBusy` on `close()` if `execution_state != 'idle'`, `wake_pending_count > 0`, any row in `{p}follow_up_queue` has `status = 'waiting_continuation'`, or any child with `cancel_propagation = 'linked'` has `lifecycle IN ('open', 'suspended')`.
   - Sets `lifecycle = 'closed'`, `pending_count = 0`, `pending_bytes = 0`, and voids any remaining `pending` (non-wake) inbox rows with `status = 'void'`, `terminal_status = 'cancelled'`, `cancel_by = 'removed'`, `error_code = 'session_closed'`.
 
 ### 1.2 `execution_state` & Owner Triad Invariant
@@ -91,9 +99,10 @@ Every lease-scoped mutation (message append, runtime-state owned write, `claim_f
    - `priority in {"normal", "urgent"}`
    - Public calls reject `message_id` starting with `("res_", "wfc_", "sys_")`, reject `kind not in {"user", "system_notice"}`, reject `result_kind is not None`, reject `meta is not None`, reject `max_rounds is not None`.
    - Compute `request_hash` (see `02-protocol-43.md §4`) and `content_bytes`.
-2. **Idempotency on `(session_id, item_id)`**:
-   - Same `(session_id, item_id)` with identical `request_hash` → return existing `Receipt(newly_accepted=False)` without duplicating counters or rows.
+2. **Idempotency on `(session_id, item_id)` (MUST precede lifecycle state errors)**:
+   - Same `(session_id, item_id)` with identical `request_hash` → return existing `Receipt(newly_accepted=False)` without duplicating counters or rows — **even if the session has since transitioned to `suspended`, `closing`, or `closed` (with `rewake_quota = 0`)**.
    - Same `(session_id, item_id)` with different `request_hash` → raise `RuntimeRequestError("request_conflict")`.
+   - Slow-path direct-parent reopen (`closed` + `rewake_quota >= 1`) MUST lock `child` first, re-verify idempotency and ancestry, and only then lock `parent` (deep-first lock order with deadlock retry); if a concurrent call already flipped `child` to `'open'`, enqueue via standard open-session rules without decrementing `rewake_quota` or overwriting `execution_state = 'running'`.
 3. **Counter & State Updates**:
    - **`wake = True` (`wake = 1`)**: increments `inbox_version += 1`, `wake_inbox_seq += 1`, `wake_pending_count += 1`, `pending_count += 1`, `pending_bytes += content_bytes`. If `execution_state == 'idle'`, flips `execution_state = 'queued'` and clears `cancel_by = NULL` (`need_wake = True`).
    - **`wake = False` (`wake = 0`)**: increments ONLY `inbox_version += 1`, `pending_count += 1`, `pending_bytes += content_bytes`. Does NOT increment `wake_inbox_seq` or `wake_pending_count`, and does NOT flip `'idle'` to `'queued'` (`need_wake = False`).
@@ -112,13 +121,14 @@ Every lease-scoped mutation (message append, runtime-state owned write, `claim_f
 ### 3.4 `waiting_continuation` & `final()` Settlement
 
 - **In-flight (`delivered`, `terminal_status IS NULL`)**: item has been delivered to `delivered_send_index` and is executing.
-- **Suspension (`waiting_continuation`)**: when a child session (`deliver_res_kind == "agent_result"`) has unfinished async waits (e.g., an active grandchild child session / workflow / in-task timer flagged on `result_route.has_async_waits` or `has_child_workflow`) and completes its turn (`turn_passed=True` / async wait check passes), `final()` transitions its start input to `status = 'waiting_continuation'` (`delivered_send_index IS NOT NULL`, `terminal_status IS NULL`), suppresses premature parent result delivery, and releases ownership back to `'idle'` (or `'queued'` if wakeable work arrived). When the async wait completes and a subsequent send settles, `final()` settles the deferred `waiting_continuation` row to `status = 'delivered'`, `terminal_status = 'completed'`, and delivers the final `agent_result` to the parent.
+- **Suspension (`waiting_continuation`)**: strictly reserved for unfinished async child resources (Condition 1: newly queued wakeable inputs; Condition 2: active direct child session / workflow / background task; Condition 3: armed or active non-`after_delivery` in-task timers). Outbound `message_agent` calls are **strictly non-blocking** and NEVER suspend a child session into `waiting_continuation`; accordingly, `wait(start_ref)` settles as soon as the child's current turn finishes without unfinished async child resources.
 - **Terminal settlement (`final()`)**:
   - Atomically inside a single transaction fenced by `(session_id, owner_epoch)`:
     1. Marks consumed/settled inbox rows `status = 'delivered'`, `terminal_status IN ('completed','failed','cancelled','interrupted')`, `result_send_index`, `result_seq`, `result_json`, `error_code`, `error_detail`, `cancel_by`, `completed_at`.
-    2. If `result_route` / `reply_to_session_id` is configured and `deliver_to_parent=True`, inserts the deterministic `res_*` result input into the parent session's `{p}follow_up_queue` in the **same transaction** (with `kind = reply_result_kind` or `result_kind`).
-    3. Releases session ownership (`owner_node_id = NULL`, `owner_boot_id = NULL`, `owner_lease_until_ms = NULL`) and sets `execution_state = 'queued'` if `wake_pending_count > 0` else `'idle'`.
-    4. Optionally commits deferred `PendingProjection` rows (`project_messages` + `sessions.fold_stats_json`) in the same transaction.
+    2. When `awaiting_continuation = False` (across all terminal statuses and `recover()`), clears `last_outbound_msg_seq`, `last_outbound_msg_id`, and `last_inbound_parent_msg_seq` from `result_route_json` (and also clears `rewake_quota` when `cancelled`). When `eff_status == 'completed'`, evaluates unclosed outbound `message_agent` state (see `05-runtime-state-keys.md §2`), attaches the normative notice to `agent_result` when unclosed, and sets `rewake_quota = 1` if and only if `auto_closed = True` and parent delivery succeeded (`delivery_error is None`).
+    3. If `result_route` / `reply_to_session_id` is configured and `deliver_to_parent=True`, inserts the deterministic `res_*` result input into the parent session's `{p}follow_up_queue` in the **same transaction** (with `kind = reply_result_kind` or `result_kind`).
+    4. Releases session ownership (`owner_node_id = NULL`, `owner_boot_id = NULL`, `owner_lease_until_ms = NULL`) and sets `execution_state = 'queued'` if `wake_pending_count > 0` else `'idle'`.
+    5. Optionally commits deferred `PendingProjection` rows (`project_messages` + `sessions.fold_stats_json`) in the same transaction.
 
 ### 3.5 Cancellation & Subtree Lock Ordering (`cancel()`)
 
@@ -126,3 +136,4 @@ Every lease-scoped mutation (message append, runtime-state owned write, `claim_f
 - **Deadlock-free lock order**: `scope = 'subtree'` scans active descendants via `{p}idx_sessions_root` and locks level-by-level in **`depth DESC`**, and within each depth **`ORDER BY session_id ASC FOR UPDATE`** (deep-first, child before parent).
 - Pending inbox items on cancelled targets transition `status = 'void'`, `terminal_status = 'cancelled'`, `delivered_send_index = NULL`, `result_send_index = NULL`, `completed_at = db_now_ms`.
 - Running targets increment `cancel_seq`, set `cancel_by` (`'user'` / `'agent'` / `'subtree'`), and record `cancel_reason`. Cascaded descendants receive `cancel_by = 'subtree'` so their result receipts use `wake = 0`.
+- **Revivable quota clearing**: `cancel(scope = 'self')` and `cancel(scope = 'subtree')` MUST also include reachable `lifecycle = 'closed'` sessions whose `result_route_json` holds `rewake_quota` or message-tracking keys, locking them in the same `depth DESC, session_id ASC` order and stripping `rewake_quota`, `last_outbound_msg_seq`, `last_outbound_msg_id`, and `last_inbound_parent_msg_seq` even when `execution_state = 'idle'` and `0` inbox rows are voided.
