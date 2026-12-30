@@ -462,6 +462,23 @@
       "expected": "bd27e2948db554cc7c70babbbb1d9a30a8a5e007b5ec6c39f67b7122b9e813ea"
     },
     {
+      "id": "request_hash_workflow_resume",
+      "formula": "request_hash",
+      "params": {
+        "store_id": "store_0123456789abcdef0123456789abcdef",
+        "session_id": "sess_driver_01",
+        "body": {
+          "workflow_resume": {
+            "node_id": "step_b",
+            "message": "fix edge case"
+          }
+        },
+        "priority": "normal",
+        "max_rounds": null
+      },
+      "expected": "39b7ddc3cd5a7984170976e6b6839223798a15c163b708c263ecc8399cc4ca41"
+    },
+    {
       "id": "result_message_id_by_send",
       "formula": "result_message_id",
       "params": {

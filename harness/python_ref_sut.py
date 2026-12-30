@@ -879,6 +879,31 @@ class PythonRefSUT:
                 assert fb1.unclosed_message_agent is False and fb1.auto_closed is False
                 return {"passed": True, "details": {"unclosed_when_queued": fb1.unclosed_message_agent}}
 
+            if scenario == "auto_close_deferred_on_nonwake_pending":
+                call_ref = MessageRef(store.store_id, target.session_id, 1, 1, "assistant", "tc_nw", 1, 0)
+                parent_actor = TrustedActor("t1", "u1", target.session_id, call_ref=call_ref, tool_call_id="tc_nw")
+                ac_desc = _make_descriptor(config={"child_spec": {"auto_close": True}})
+                child_target, _, _ = await port.create_child(
+                    ac_desc, parent=target, actor=parent_actor, call_ref=call_ref,
+                    tool_call_id="tc_nw", body="task", require_assistant_call=False,
+                )
+                cb1 = await port.claim(child_target, node_id="n1", boot_id="b1", ttl_s=30.0)
+                await port.accept(child_target, "coalesced event", message_id="m_nw_pending", actor=parent_actor, wake=False)
+                fb1 = await port.final(cb1, status="completed", final_text="done", deliver_to_parent=True)
+                s_after = await store._db.fetchone(
+                    f"SELECT lifecycle,execution_state,pending_count,wake_pending_count FROM {store.t.sessions} WHERE session_id=?",
+                    (child_target.session_id,),
+                )
+                q_after = await store._db.fetchone(
+                    f"SELECT status FROM {store.t.follow_up_queue} WHERE session_id=? AND item_id=?",
+                    (child_target.session_id, "m_nw_pending"),
+                )
+                assert fb1.auto_closed is False
+                assert s_after["lifecycle"] == "open" and s_after["execution_state"] == "idle"
+                assert int(s_after["pending_count"]) == 1 and int(s_after["wake_pending_count"]) == 0
+                assert q_after is not None and q_after["status"] == "pending"
+                return {"passed": True, "details": {"lifecycle": s_after["lifecycle"], "pending_count": int(s_after["pending_count"])}}
+
             raise RuntimeRequestError("invalid_options", f"unknown inbox scenario {scenario!r}")
         finally:
             await store.close()

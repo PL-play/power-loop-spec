@@ -72,6 +72,11 @@
       "id": "queued_parent_reply_closes_unclosed_message_at_final",
       "scenario": "queued_parent_reply_closes_unclosed_message",
       "description": "When a child with last_outbound_msg_seq finishes a turn while a pending kind='user' parent message_agent reply is already queued, final() marks unclosed_message_agent=False and omits the unclosed notice."
+    },
+    {
+      "id": "auto_close_deferred_when_nonwake_pending_exists",
+      "scenario": "auto_close_deferred_on_nonwake_pending",
+      "description": "When an auto_close=true child finishes with pending_count > 0 and wake_pending_count == 0 (e.g., coalesced wake=0 inbox row), final() MUST NOT auto-close and MUST preserve the pending row in open/idle state."
     }
   ],
   "ddl_check_cases": [

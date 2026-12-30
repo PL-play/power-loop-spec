@@ -105,7 +105,7 @@ Reference: `power_loop/runtime/event_subscriptions.py`, `power-loop-ts/src/runti
 | `MAX_TTL_SECONDS` | `604800` (7 days) |
 
 - **V1 persisted read tolerance**: Tolerant readers (`parse_persisted_subscriptions`) MUST accept legacy V1 entries lacking `definitions`, `names`, `expires_at_ms`, `include_future` (defaulting to `[]`, `[]`, `null`, `true`), ignore any legacy `scope` key, and preserve the persisted `sub_id` verbatim. Write paths emit V2 exclusively.
-- **Passive-delivery isolation (`D290-P1-3`)**: `aggregate_matching_rules` computes `best_delivery` only across non-`passive` matched hits (`eff_mode != "passive"`), defaulting to `"follow_up"` when all hits are `passive`, so a `steer` rule with `passive_events` never hijacks a coexisting `coalesced` rule.
+- **Passive-delivery isolation**: `aggregate_matching_rules` computes `best_delivery` only across non-`passive` matched hits (`eff_mode != "passive"`), defaulting to `"follow_up"` when all hits are `passive`, so a `steer` rule with `passive_events` never hijacks a coexisting `coalesced` rule.
 
 ### 3.3 Deterministic Delivery, `meta_json` & Coalesced Wake Self-Healing
 
