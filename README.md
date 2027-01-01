@@ -62,7 +62,8 @@ power-loop-spec/
 │   ├── 05-runtime-state-keys.md   # Complete session_runtime_state key inventory + subtree event subscriptions
 │   ├── 06-workflow-yaml.md        # YAML 1.2 DAG grammar, workflow_driver & resume_run semantics
 │   ├── 07-file-backend-and-attachments.md # FileBackend multi-root abstraction, async attachments & onBeforeFinal
-│   └── 08-subagent-manager.md     # Unified SubagentManager, sync_wait protocol, cli_kit & dual shells
+│   ├── 08-subagent-manager.md     # Unified SubagentManager, sync_wait protocol, cli_kit & dual shells
+│   └── 09-workflow-manager.md     # Unified WorkflowManager, driver sync_wait, onWorkflowDriverSettled & dual shells
 ├── ddl/
 │   ├── sqlite.sql                 # Parameterized ({{prefix}}, {{store_id}}) canonical SQLite DDL
 │   ├── postgres.sql               # Canonical PostgreSQL 16 DDL (with text_pattern_ops)
