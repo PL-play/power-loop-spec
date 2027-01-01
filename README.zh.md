@@ -60,7 +60,9 @@ power-loop-spec/
 │   ├── 03-ownership-and-inbox.md  # owner_epoch 租约围栏、follow_up_queue 状态机、取消与关闭语义
 │   ├── 04-projection-and-sql.md   # v2 原生工具骨架投影、Line 2/3 自愈、Send 内保险丝、内联 fold_stats 与冻结 SQL 预算
 │   ├── 05-runtime-state-keys.md   # session_runtime_state 完整键空间清单 + 子树事件订阅
-│   └── 06-workflow-yaml.md        # YAML 1.2 DAG 语法、workflow_driver 与完成后 resume_run 局部重算
+│   ├── 06-workflow-yaml.md        # YAML 1.2 DAG 语法、workflow_driver 与完成后 resume_run 局部重算
+│   ├── 07-file-backend-and-attachments.md # FileBackend 多根抽象、异步附件加载与 onBeforeFinal 生命周期契约
+│   └── 08-subagent-manager.md     # 统一 SubagentManager、sync_wait 协议、cli_kit 底座与双官方外壳
 ├── ddl/
 │   ├── sqlite.sql                 # 参数化（{{prefix}}, {{store_id}}）SQLite 标准建表脚本
 │   ├── postgres.sql               # PostgreSQL 16 标准建表脚本（含 text_pattern_ops）

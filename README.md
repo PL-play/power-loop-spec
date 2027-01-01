@@ -60,7 +60,9 @@ power-loop-spec/
 │   ├── 03-ownership-and-inbox.md  # Lease fencing (owner_epoch), follow_up_queue state machine, cancel/close
 │   ├── 04-projection-and-sql.md   # v2 native projection, Line 2/3 self-heal, in-send fuse, inline fold_stats & SQL budgets
 │   ├── 05-runtime-state-keys.md   # Complete session_runtime_state key inventory + subtree event subscriptions
-│   └── 06-workflow-yaml.md        # YAML 1.2 DAG grammar, workflow_driver & resume_run semantics
+│   ├── 06-workflow-yaml.md        # YAML 1.2 DAG grammar, workflow_driver & resume_run semantics
+│   ├── 07-file-backend-and-attachments.md # FileBackend multi-root abstraction, async attachments & onBeforeFinal
+│   └── 08-subagent-manager.md     # Unified SubagentManager, sync_wait protocol, cli_kit & dual shells
 ├── ddl/
 │   ├── sqlite.sql                 # Parameterized ({{prefix}}, {{store_id}}) canonical SQLite DDL
 │   ├── postgres.sql               # Canonical PostgreSQL 16 DDL (with text_pattern_ops)
